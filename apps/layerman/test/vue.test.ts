@@ -1,15 +1,15 @@
+import { createManager } from "./helpers.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp, effectScope, ref } from "vue";
 
-import { createLayerman, type Layerman } from "../src/index.ts";
+import { type Layerman } from "../src/index.ts";
 import { createLayermanPlugin, CURRENT_OVERLAY_KEY, LAYERMAN_KEY, useCurrentOverlay, useOverlay, useOverlays, useOverlayState } from "../src/vue.ts";
 
 const managers: Layerman[] = [];
 
+/** 创建并登记本文件的隔离管理器。 */
 function make(): Layerman {
-  const m = createLayerman({ crossTab: false });
-  managers.push(m);
-  return m;
+  return createManager(managers, { crossTab: false });
 }
 
 beforeEach(() => {
@@ -24,6 +24,31 @@ afterEach(() => {
 });
 
 describe("@codejoo/layerman/vue", () => {
+  it.each([
+    ["同步 undefined", (): undefined => undefined],
+    ["Promise undefined", (): Promise<undefined> => Promise.resolve(undefined)],
+    ["Promise 0", (): Promise<number> => Promise.resolve(0)],
+    ["Promise null", (): Promise<null> => Promise.resolve(null)],
+  ] as const)("[R3] model 关闭接受守卫返回 %s，autoRemove:false 仍完成移除", async (_label, guard) => {
+    const m = make();
+    const scope = effectScope();
+    try {
+      const overlay = scope.run(() => useOverlay("guarded", { beforeClose: guard as never, autoRemove: false }, m))!;
+      const onRemove = vi.fn();
+      const handle = overlay.open({ onRemove });
+      expect(overlay.model.value).toBe(true);
+      overlay.model.value = false;
+      await vi.advanceTimersByTimeAsync(0);
+      expect(m.get("guarded")).toBeUndefined();
+      expect(overlay.model.value).toBe(false);
+      expect(overlay.phase.value).toBeUndefined();
+      expect(onRemove).toHaveBeenCalledTimes(1);
+      await expect(handle.result).resolves.toEqual({ dismissed: true, reason: "closed" });
+    } finally {
+      scope.stop();
+    }
+  });
+
   it("useOverlayState：状态桥成响应式，open 后 ref 更新", () => {
     const m = make();
     const scope = effectScope();

@@ -18,7 +18,7 @@ function hash(n: number): number {
 }
 
 /** 1×1 透明 GIF 的 data URI */
-const GIF_1PX: string = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+const GIF_1PX = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
 
 /** seed 的步长：不同 seed 落到哈希序列的不同区段 */
 const SEED_STRIDE = 131;
@@ -52,12 +52,12 @@ export const Bone = {
    * 生成 n 个字符的「方块词」文本，词与词之间用空格，长文本可以自然换行。
    * @param n 总字符数（含空格）
    * @param opts seed：改变词长分布，默认 0
-   * @returns 恰好 n 个字符的占位文本；n<=0 返回空串
+   * @returns 恰好 n 个字符的占位文本；n<=0 或不是有限数（NaN、Infinity）返回空串
    * @example Bone.text(12) // "███ ████ ███"（词长为示意）
    */
   text(n: number, opts: { seed?: number } = {}): string {
     const seed = opts.seed ?? 0;
-    if (!(n > 0)) return "";
+    if (!(n > 0) || !Number.isFinite(n)) return "";
     let out = "";
     for (let i = 0; out.length < n; i++) {
       const wordLen = pick(i, seed, 2, 6);
@@ -83,10 +83,11 @@ export const Bone = {
    * 生成中日韩文本的占位串：纯方块，每隔 3~6 个字符放一个零宽空格用于断行。
    * @param n 方块字符数（不含零宽空格）
    * @param opts seed：改变断点分布
-   * @returns 占位文本
+   * @returns 占位文本；n<=0 或不是有限数（NaN、Infinity）返回空串
    * @example Bone.cjk(20)
    */
   cjk(n: number, opts: { seed?: number } = {}): string {
+    if (!(n > 0) || !Number.isFinite(n)) return "";
     const seed = opts.seed ?? 0;
     let out = "";
     let count = 0;
@@ -101,11 +102,11 @@ export const Bone = {
   /**
    * 生成数字占位（固定宽度方块）。
    * @param digits 位数，默认 3
-   * @returns 占位文本
+   * @returns 占位文本；digits<=0 或不是有限数（NaN、Infinity）返回空串
    * @example Bone.number(4)
    */
   number(digits: number = 3): string {
-    return BLOCK.repeat(Math.max(0, digits));
+    return Number.isFinite(digits) ? BLOCK.repeat(Math.max(0, digits)) : "";
   },
 
   /**
@@ -114,7 +115,7 @@ export const Bone = {
    *   请用 img 的 width/height 属性或 CSS 给尺寸，否则会塌成 1px。
    * - 只传 width：height 默认等于 width，得到方形的透明 SVG（头像、图标常用）。
    * - 传 width 和 height：带固有宽高的透明 SVG，保留宽高比、避免布局跳动。
-   * 参数非法（非正数）时退回 1px GIF。
+   * 参数非法（非正数、NaN、Infinity）时退回 1px GIF。
    * 注意：严格 CSP 若不放行 img-src data:，请改用自己托管的透明图。
    * @param width 图片宽（像素），可选
    * @param height 图片高（像素），默认等于 width
@@ -124,8 +125,11 @@ export const Bone = {
    * @example <img :src="Bone.image(120, 80)" />
    */
   image(width?: number, height: number | undefined = width): string {
-    if (!width || !height || !(width > 0) || !(height > 0)) return GIF_1PX;
+    const w = width ?? 0;
+    const h = height ?? 0;
+    // 宽高都得是有限正数；NaN 与 undefined 都过不了 > 0，Infinity 过不了 isFinite
+    if (!(w > 0 && h > 0 && Number.isFinite(w) && Number.isFinite(h))) return GIF_1PX;
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"/>`;
     return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
   },
-} as const;
+};

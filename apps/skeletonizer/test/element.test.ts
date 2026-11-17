@@ -68,6 +68,25 @@ beforeAll(() => {
   defineSkzBox();
 });
 
+describe("defineSkzBox 多标签名", () => {
+  it("用不同标签名多次调用不抛（同一构造函数只能注册一次，之后用子类），同名重复调用也安全；各标签都可用", () => {
+    expect(() => {
+      defineSkzBox("skz-a");
+      defineSkzBox("skz-b");
+      defineSkzBox("skz-b");
+    }).not.toThrow();
+    for (const tag of ["skz-a", "skz-b"]) {
+      const host = document.createElement(tag);
+      host.setAttribute(ATTR_LOADING, "");
+      const child = document.createElement(TAG_DIV);
+      host.appendChild(child);
+      document.body.appendChild(host);
+      expect(child.hasAttribute(ROOT_ATTR)).toBe(true);
+      host.remove();
+    }
+  });
+});
+
 describe("SkzBox", () => {
   beforeEach(() => {
     document.body.innerHTML = "";
@@ -203,6 +222,24 @@ describe("SkzBox", () => {
 
     expect(oldChild.hasAttribute(ROOT_ATTR)).toBe(false);
     expect(newChild.hasAttribute(ROOT_ATTR)).toBe(true);
+  });
+
+  it("解析期定义：连接时还在解析（readyState=loading）且没有子元素，DOMContentLoaded 之后接管子根", () => {
+    // jsdom 的 readyState 是原型上的 getter，这里在 document 自身上临时覆盖成 loading
+    Object.defineProperty(document, "readyState", { configurable: true, get: () => "loading" });
+    try {
+      const el = mount(document.body, { [ATTR_LOADING]: "" });
+      const child = document.createElement(TAG_DIV);
+      // 模拟解析器随后才把子节点吐出来
+      el.appendChild(child);
+      expect(child.hasAttribute(ROOT_ATTR)).toBe(false);
+
+      document.dispatchEvent(new Event("DOMContentLoaded"));
+      expect(child.hasAttribute(ROOT_ATTR)).toBe(true);
+      el.loading = false;
+    } finally {
+      Reflect.deleteProperty(document, "readyState");
+    }
   });
 
   it('loading 属性值为 "false" 时视为关闭，其他视为开启', () => {

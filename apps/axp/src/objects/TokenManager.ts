@@ -7,8 +7,6 @@
  * backed by a Redux/Pinia store) in place of the default `TokenManager`.
  */
 export interface ITokenManager {
-  /** 是否可以刷新token，调用方需在登录成功后，将该字段重置为true / must be reset to true by the caller after a successful login. */
-  canRefresh: boolean;
   /** 当前可用于 Authorization 头的 access token，未登录为 undefined / ready for the Authorization header; undefined when not logged in. */
   get accessToken(): string | undefined;
   /** 当前的 refresh token，未登录为 undefined / undefined when not logged in. */
@@ -19,9 +17,64 @@ export interface ITokenManager {
   clear(): void;
 }
 
-/** SSR / 非浏览器环境下 localStorage 不存在，统一经此安全访问 / guarded access since localStorage doesn't exist in SSR/non-browser envs. */
-const storage: Pick<Storage, "getItem" | "setItem" | "removeItem"> | null =
-  typeof localStorage !== "undefined" ? localStorage : null;
+/** 可用的 Storage 子集 / the subset of Storage used here. */
+type TokenStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+
+/**
+ * 安全取得 localStorage：SSR 下不存在、沙箱 iframe / 禁用存储的浏览器里访问会抛
+ * SecurityError，两种情况都返回 null，保证模块导入本身不会崩。
+ *
+ * Safely obtains localStorage: it's absent in SSR and accessing it throws SecurityError
+ * in sandboxed iframes / storage-disabled browsers; both yield null so importing the
+ * module never crashes.
+ */
+function getStorage(): TokenStorage | null {
+  if (storage === undefined) {
+    try {
+      storage = typeof localStorage !== "undefined" ? localStorage : null;
+    } catch {
+      storage = null;
+    }
+  }
+  return storage;
+}
+
+/** 裸 token 的内存副本 / in-memory bare tokens. */
+interface ITokenState {
+  /** 裸 access token。 */
+  access?: string;
+  /** 裸 refresh token。 */
+  refresh?: string;
+}
+
+/** 首次读写时探测一次；undefined 表示尚未探测。 */
+let storage: TokenStorage | null | undefined;
+
+/** access token 的存储键。 */
+const ACCESS_KEY = "axp:token:access";
+/** refresh token 的存储键。 */
+const REFRESH_KEY = "axp:token:refresh";
+
+/** 读存储，异常（配额/隐私模式等）当作无值 / reads storage; any error (quota/privacy mode, etc.) counts as no value. */
+function readItem(key: string): string | undefined {
+  try {
+    return getStorage()?.getItem(key) || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** 写/删存储，异常静默吞掉，内存态不受影响 / writes/removes a storage item, swallowing errors so the in-memory state is unaffected. */
+function writeItem(key: string, value: string | undefined | null): void {
+  try {
+    const target = getStorage();
+    if (!target) return;
+    if (value) target.setItem(key, value);
+    else target.removeItem(key);
+  } catch {
+    /* 存储不可用：仅内存生效 / storage unavailable: memory-only */
+  }
+}
 
 /**
  * `ITokenManager` 的默认实现：access/refresh token 存于内存并镜像持久化到
@@ -36,14 +89,9 @@ export default class TokenManager implements ITokenManager {
    *  避免旧实现“存入已带 Bearer 的值 → 重新加载再次加前缀 → Bearer Bearer”的问题。
    *
    *  Stores the "bare" token (no `Bearer` prefix); the prefix is added on read,
-   *  avoiding the old bug of double-prefixing into `Bearer Bearer`. */
-  #accessToken?: string;
-  #refreshToken?: string;
-
-  static #key1 = "axp:token:access";
-  static #key2 = "axp:token:refresh";
-
-  canRefresh = true;
+   *  avoiding the old bug of double-prefixing into `Bearer Bearer`.
+   *  令牌放在不可枚举属性里，JSON.stringify、Object.keys 不会带出明文 token。 */
+  declare private readonly state: ITokenState;
 
   /**
    * 构造时尝试从 localStorage 恢复上次会话的 access/refresh token；SSR/非浏览器
@@ -53,30 +101,29 @@ export default class TokenManager implements ITokenManager {
    * undefined in SSR/non-browser environments or when there was no prior login.
    */
   constructor() {
-    this.#accessToken = storage?.getItem(TokenManager.#key1) || undefined;
-    this.#refreshToken = storage?.getItem(TokenManager.#key2) || undefined;
+    Object.defineProperty(this, "state", { value: { access: readItem(ACCESS_KEY), refresh: readItem(REFRESH_KEY) } });
   }
 
   /** 直接可用于 Authorization 头：裸 token 存在时返回 `Bearer <token>` / returns `Bearer <token>` when present, else undefined. */
   get accessToken(): string | undefined {
-    return this.#accessToken ? `Bearer ${this.#accessToken}` : undefined;
+    return this.state.access ? `Bearer ${this.state.access}` : undefined;
   }
 
   /** 写入新 access token，空值归一化为 undefined 并同步持久化 / writes a new access token, normalizing falsy to undefined and syncing to localStorage. */
   set accessToken(value: string | undefined | null) {
-    this.#accessToken = value || undefined;
-    TokenManager.#cache(this.#accessToken, TokenManager.#key1);
+    this.state.access = value || undefined;
+    writeItem(ACCESS_KEY, this.state.access);
   }
 
   /** 当前的 refresh token，未登录为 undefined / undefined when not logged in. */
   get refreshToken(): string | undefined {
-    return this.#refreshToken;
+    return this.state.refresh;
   }
 
   /** 写入新 refresh token，空值归一化为 undefined 并同步持久化 / writes a new refresh token, normalizing falsy to undefined and syncing to localStorage. */
   set refreshToken(value: string | undefined | null) {
-    this.#refreshToken = value || undefined;
-    TokenManager.#cache(this.#refreshToken, TokenManager.#key2);
+    this.state.refresh = value || undefined;
+    writeItem(REFRESH_KEY, this.state.refresh);
   }
 
   /**
@@ -98,19 +145,6 @@ export default class TokenManager implements ITokenManager {
    * Clears both the in-memory tokens and their persisted copies in localStorage.
    */
   clear(): void {
-    this.#accessToken = undefined;
-    this.#refreshToken = undefined;
-    storage?.removeItem(TokenManager.#key1);
-    storage?.removeItem(TokenManager.#key2);
-  }
-
-  /** 把 value 写入 localStorage（若存在），空值时移除该键 / writes value to localStorage, or removes the key when falsy. */
-  static #cache(value: string | undefined | null, key: string) {
-    if (!storage) return;
-    if (value) {
-      storage.setItem(key, value);
-    } else {
-      storage.removeItem(key);
-    }
+    this.set();
   }
 }

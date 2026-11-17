@@ -25,7 +25,7 @@ $icon-selectors: "i:empty", '[class*="icon"]:empty';
 /// 把根上的限定展开成「推导区域」选择器：根自身带 skz-auto，或根内某个后代带 skz-auto。
 /// 根限定永远挂在 [skz] 根上，skz-auto 只决定规则作用的子树；单独用时选中区域元素本身，后面接空格 + 目标时选中区域的后代。
 /// 区域元素自己不算目标（与根自己不是目标一致）。
-/// skz-auto 包在 :where() 里不计优先级：整个前缀的优先级和旧的单 [skz] 前缀一致（根限定后缀照常计），所有推导规则与显式标记 / 忽略区 / 退出兜底层之间的层叠关系不变。
+/// skz-auto 包在 :where() 里不计优先级：整个前缀的优先级等于单个 [skz]（根限定后缀照常计），推导规则与显式标记 / 忽略区之间靠这个优先级层叠。
 /// @param {String} $mod 根上的限定后缀，如 ':not([skz-text-mode="leaf"])'；留空 = 不限定
 /// @return {String} 单个 :is() 选择器
 @function sk-auto($mod: "") {
@@ -54,7 +54,7 @@ $leaf-mod: '[skz-text-mode="leaf"]';
 /// 文字条（gradient 驱动、读同一套背景变量）家族的根限定后缀：没写 skz-text-mode（默认 round）、明写 round、明写 clip。
 /// round 与 clip 共用同一批形状 / 填充 / 圆角规则，只靠根上的几个变量切换外观（见 sk-round-root）：
 /// 其余取值（underline / 未知）一律不在这个家族，落到 underline 的外观；leaf 走叶子背景法。
-/// lite 也只认这一族（它们没有 underline / leaf，也不认那些根），同时同时引了 lite.css 和 full.css时，
+/// lite 也只认这一族（它们没有 underline / leaf，也不认那些根），同时引了 lite.css 和 full.css 时，
 /// core 的规则碰不到 leaf / underline 根，重复加载不改变层叠结果。
 /// 用 :is() 收拢成单项：[skz] 后面的优先级和单个 :not() 一样，sk-auto() 前缀也只多一份。
 $clip-mod: ':is(:not([skz-text-mode]), [skz-text-mode="round"], [skz-text-mode="clip"])';
@@ -86,6 +86,11 @@ $mark-text: "[skz-text]:where(:not([skz-ignore], #{sk-join($text-skip-items)}))"
 /// clip 下接管背景的父级：直接含显式文字标记（$mark-text）的元素，自己不是忽略区 / 骨头 / 叶子、也不在忽略区 / 叶子里。
 /// 排除条件同 $mark-text 的口径，包在 :where() 里不抬优先级；前面接根选择器 + 空格，天然排除根自身。
 $mark-parent: ":where(:not([skz-ignore], #{sk-join($text-skip-items)})):has(> #{$mark-text})";
+
+/// 排除忽略区自身及其子树的限定，接在目标选择器后面（元素本身不是 skz-ignore、也不在 skz-ignore 里面）。
+/// 优先级与 :not([skz-ignore]) 相同（:not() 取括号里最高的一项，[skz-ignore] * 的优先级是 (0,1,0)）。
+/// 需要 :not() 接受复杂选择器：Chrome 88+ / Safari 9+ / Firefox 84+，与 tier0 的 :is() 底线一致。
+$not-ignored: ":not([skz-ignore], [skz-ignore] *)";
 
 /// 用 :is 收拢标签清单，返回单个选择器：#{$prefix} :is(#{$items}):not([skz-ignore])
 @function sk-is-sel($prefix, $items) {

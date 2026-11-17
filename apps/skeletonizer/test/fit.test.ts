@@ -1,10 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { FIT_ATTR as FIT, FIT_HIDE_ATTR as HIDE } from "../src/core/fit.ts";
 import { asEl, FakeEl } from "./helpers.ts";
 
-/** 根上的 fit 标记属性 */
-const FIT = "skz-fit";
-/** 列表项的隐藏标记属性 */
-const HIDE = "skz-fit-hide";
 /** 视口高度（桩） */
 const VIEWPORT_H = 800;
 
@@ -390,6 +387,25 @@ it("容器：骨架在容器可视区以下、容器本来就可滚 → 放宽�
   enableFit(asEl(root));
   expect(root.props.get("max-height")).toBe("300px");
   expect(items.filter((i) => i.attrs.has(HIDE)).length).toBe(7); // 偏移 0~200 的 3 项可见
+});
+
+it("根上原有的内联 max-height（含 !important）：开启后被覆盖，关闭时原样还原；重复开启不丢原值", async () => {
+  const { enableFit, disableFit } = await import("../src/core/fit.ts");
+  const { root } = makeRoot(3, 100, 0);
+  root.style.setProperty("max-height", "50px");
+  enableFit(asEl(root));
+  expect(root.props.get("max-height")).not.toBe("50px");
+  enableFit(asEl(root)); // 重复开启：不能把第一次写入的值当成原值
+  disableFit(asEl(root));
+  expect(root.props.get("max-height")).toBe("50px");
+  expect(root.priorities.get("max-height")).toBe("");
+
+  const b = makeRoot(3, 100, 0);
+  b.root.style.setProperty("max-height", "30px", "important");
+  enableFit(asEl(b.root));
+  disableFit(asEl(b.root));
+  expect(b.root.props.get("max-height")).toBe("30px");
+  expect(b.root.priorities.get("max-height")).toBe("important");
 });
 
 it("容器：骨架在容器内且容器不可滚 → 贴底；容器下方内容把容器撑出滚动 → 放宽", async () => {

@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+- **修复：过期的关闭函数会拆掉新一轮骨架**。`const off = enable(el); off(); enable(el); off();` 里第二次调用旧 `off` 以前会把重新开启的骨架一起关掉，现在只有当前这一轮的 `off` 有效。
+- **修复：`<skz-box>` 在 HTML 解析完之前注册时接管不到子根**。比如 head 里的同步脚本先调了 `defineSkzBox()`，宿主连接时子节点还没解析出来；现在会等 `DOMContentLoaded` 再同步一次。
+- **修复：React / Vue 的 `<SkzBox>` 改了 `as` 之后新元素不出骨架**。换元素时会先撤掉旧元素上的骨架，再给新元素挂上（Solid 版原本就是这样）。
+- **修复：`Bone.text` / `Bone.cjk` / `Bone.lines` 传 `Infinity` 会死循环**，现在和非正数一样返回空串。
+- **修复：`Bone.number(Infinity)` 抛 `RangeError`、`Bone.image(Infinity)` 生成含 `Infinity` 的 SVG**，现在分别返回空串和 1px GIF。
+- **修复：`fit` 关闭后丢掉根上原有的内联 `max-height`**，现在开启前会记下原值（含 `!important`），关闭时还原。
+- **修复：Vue `useSkeleton` 的目标元素晚挂载（`v-if`）或被替换时不开骨架、旧目标不撤**，现在跟随目标变化（`flush: "post"`）。
+- **修复：不支持原生 `inert` 的浏览器里，启用前已聚焦在根内的元素仍能接收键盘输入**，现在启用时会让它失焦（忽略区内的除外）。
+- **修复：`defineSkzBox` 用不同标签名多次调用会抛 `NotSupportedError`**，第二个起的标签改用 `SkzBox` 的空子类注册。
+- **修复：减少动态效果下 pulse 的颜色停在浅色初始值**，深色主题和自定义 `--skz-color` 失效；现在固定成当前的 `--skz-color`。
+- **修复：忽略区（`skz-ignore`）没有完全保持原样**：`skz-auto` 推导区里忽略区内的图片不再被推出盒外、svg 内部与图标字体字形不再被藏；写在 `skz-leaf` / `skz-bone` 里的忽略区不再被后代隐藏规则盖掉；`skz-host` 宿主在忽略区里时不再被藏。
+- 文档：`useSkeleton` / `SkzBox` 的注释说明自定义扩展的额外选项不会经 `SkzBox` 透传。
+- **样式**：`--skz-fade-min` 不再在根上声明默认值（默认 0.55 仍在 `var()` 兜底里），写在祖先上的覆盖也能生效了；删掉减少动态效果里早已没有目标的 `[skz]::after` 规则。
+- 继承防火墙的根表改为 `WeakMap`，根被移除但没调 `off()` 时不再强引用。
+- 体积（gzip -9，1 KB = 1024 字节）：完整版 4.02 + 2.34 = 6.36 KB，lite 2.38 + 2.00 = 4.37 KB，element 0.84 KB，vue 0.85 / react 0.59 KB。
+
 ## 0.3.0 - 2026-10-13
 
 - **性能：svg 引擎的动画降频到 24 次/秒（SMIL 离散步进），GPU 约降 1/3。** 原来 shimmer / pulse 图是连续 SMIL，浏览器每帧重画全部骨头（Windows GPU Engine 利用率实测 demo 页 svg shimmer 3.07% → 2.03%、svg pulse 3.29% → 2.45%；GPU 主线程 97 → 40 ms/s，提交帧 39 → 19.5 个/秒）。现在 `calcMode="discrete"`：shimmer 扫过段按 24 次/秒取点（2s 默认 38 步），pulse 每半程按 24 次/秒取点，透明度用 smoothstep 近似 ease-in-out；与 global 方案默认同频。`--skz-duration` 仍生效，单段最多 240 步。global 方案不变（已是 24 次/秒）。
@@ -16,7 +34,7 @@
   - **每个 JS 文件自包含**：full 与 lite 各内联一份 core（不共享 chunk），**同一页面不要同时引 `skeletonizer` 和 `skeletonizer/lite`**（扩展注册表与全局 `skz` 会分家）。
   - **适配层不再内联 core**：vue / react / svelte（以及下面的 element）产物只剩胶水（0.5–0.9 KB gzip），通过私有全局键 `globalThis[Symbol.for("skeletonizer")]` 取 `enable` / `disable`。core 挂全局时**总会**写这个键（公开的 `skz` 被别人占用时也写），完整版里它指向带扩展的那份，所以适配层调 `enable` 时用得上完整版选项。**应用入口要导入一次 `skeletonizer` 或 `skeletonizer/lite`**，否则开发模式 `console.warn` 一次（"未找到实现"），适配层什么也不做。
   - **类型**：以 lite 为底。`lite.d.mts` 是基础模块，适配层的 d.mts 从 `skeletonizer/lite` 引类型，`full.d.mts` 从它再导出并 `declare module "skeletonizer/lite"` 变宽（原来是 `declare module "skeletonizer"`，自己对它做过增强的代码要改成 `"skeletonizer/lite"`）。只导入 lite 时传 `text` / `engine` / `fallback` 等仍是类型错误；导入 `skeletonizer` 后全项目变宽，包括适配层的选项。d.mts 同样没有哈希 chunk。
-  - **体积（gzip，`pnpm build` 实测，KB = 字节 / 1024）**：完整版 `full.mjs` 3.86 KB + `full.css` 2.33 KB = 6.19 KB；lite `lite.mjs` 2.21 KB + `lite.css` 1.99 KB = 4.20 KB；vue 0.79 / react 0.57 / svelte 0.42 / element 0.77 KB（字节，gzip -9：full.mjs 9366 raw / 3962 gzip、full.css 16186 / 2362、lite.mjs 4998 / 2276、lite.css 12799 / 2013、element.mjs 1421 / 793，合计 full 6324 B、lite 4289 B gzip）。对比拆出 `<skz-box>`、删掉 `registerCustomElements` 之前的基线（full.mjs 5084 / full.css 2282 / lite.mjs 2716 / lite.css 1937）：full.mjs -989 B、lite.mjs -376 B，两份 CSS 各多 `skz-host` 一条规则（+62 / +59 B）。
+  - **体积（gzip，`pnpm build` 实测，KB = 字节 / 1024）**：完整版 `full.mjs` 3.87 KB + `full.css` 2.33 KB = 6.20 KB；lite `lite.mjs` 2.22 KB + `lite.css` 1.99 KB = 4.22 KB；vue 0.79 / react 0.57 / svelte 0.42 / element 0.77 KB（字节，gzip -9：full.mjs 9366 raw / 3962 gzip、full.css 2388 gzip、lite.mjs 4998 / 2276、lite.css 2041 gzip、element.mjs 1421 / 793，合计 full 6350 B、lite 4317 B gzip）。对比拆出 `<skz-box>`、删掉 `registerCustomElements` 之前的基线（full.mjs 5084 / full.css 2282 / lite.mjs 2716 / lite.css 1937）：full.mjs -989 B、lite.mjs -376 B，两份 CSS 各多 `skz-host` 一条规则（+62 / +59 B）。
   - **BREAKING：`registerCustomElements` 删除，改为 `skz-host` 标记。** 原来是 JS 扫描 root 里所有带 `-` 的标签、生成一张宿主样式表；CSS 没法按"标签名含 `-`"选择，所以改成显式标记，和"默认显式"一致。**迁移**：`registerCustomElements()` → 给要当骨头的 Web Component 宿主写 `skz-host` 属性（如 `<my-card skz-host>`）。规则写死在 `lite.css` 与 `full.css` 里：宿主 `visibility: hidden`，`::before` 铺骨头，画法对齐 `sk-bone`（pulse / shimmer、svg 引擎、防火墙照常生效）；写了 `skz-ignore` 的宿主不处理。随之删除：`registerCustomElements`、`RegisterOptions`、全局 `skz.registerCustomElements`（及类型增强）、`<style data-skz-hosts>`、`src/full/hosts.ts`；`registerCustomElements(shadowRoot)` 注入样式的用法也随之消失，shadow root 里面的样式本来就要自己引入。"宿主 CSS 与 sk-bone 漂移测试"改为检查 `skz-host` 规则与 `sk-bone` 一致。
   - **BREAKING：`<skz-box>` 拆成独立入口 `skeletonizer/element`。** 新增 `element.mjs` + `element.d.mts`（`defineSkzBox`、`SkzBox`）：只有胶水，不含 core 代码、不带 CSS，和适配层一样经私有全局键取 `enable` / `disable`，没导入实现时开发模式警告一次。**导入没有副作用**，仍需手动调用 `defineSkzBox()`。`package.json` 的 `sideEffects` 由 `./dist/*.mjs` 收窄成 `./dist/full.mjs`、`./dist/lite.mjs`，`element.mjs` 与适配层可被摇树。**迁移**：`import { defineSkzBox } from "skeletonizer"`（或 `/lite`）/ `skz.defineSkzBox()` → `import { defineSkzBox } from "skeletonizer/element"`；应用入口仍要导入一次 `skeletonizer` 或 `skeletonizer/lite`。lite / full 的运行时、全局 `skz`（现在只有 `enable` / `disable` / `bone`）、具名导出里都不再有 `defineSkzBox` / `SkzBox`。`text` / `engine` / `fallback` 属性在 lite 下被忽略、完整版下生效，行为不变。
   - `registerEngine` 的开发警告文案不再指向已删除的 `skeletonizer/svg` / `/global` 入口。
