@@ -235,8 +235,19 @@
       .tag-no {
         color: #dc2626;
       }
+      /* 空闲省电：data-demo-idle 由 main.js 在无操作一段时间后写到 <html> 上，所有骨架根停动画、撤光带图（svg 方案的 SMIL 也靠撤背景图停掉），操作后恢复。
+         根的 skz-paused 已被视口观察器占用，这里不复用，免得恢复时把视口外的根误唤醒 */
+      html[data-demo-idle] [skz] {
+        animation: none !important;
+        --skz-bg-img: none !important;
+      }
+      html[data-demo-idle] header.bar::after {
+        content: "空闲，动画已暂停以省 GPU · 动一下鼠标 / 滚动即恢复";
+        font-size: 12px;
+        color: var(--accent);
+      }
     </style>
-    <script type="module" crossorigin src="/codejoo/skeletonizer/assets/index-jbHatvgQ.js"></script>
+    <script type="module" crossorigin src="/codejoo/skeletonizer/assets/index-BExK-E9W.js"></script>
   </head>
   <body>
     <header class="bar">
@@ -284,6 +295,7 @@
           <option value="fit">按骨头盒子（fit）</option>
         </select>
       </label>
+      <label title="页面开着没人操作时，GPU 持续被动画占用；勾选后空闲一段时间自动暂停，操作后恢复"><input type="checkbox" id="chk-idle" checked /> 空闲自动暂停动画 </label>
     </header>
 
     <main>
