@@ -4,7 +4,7 @@
  * 骨头背景叠一张带 SMIL 动画的 SVG，所有骨头共用这一张图，CSS 每帧不变，没有样式重算；不依赖 @property，老浏览器同样有动画。
  * 骨头底色读 --skz-color；高光由 JS 按主题现生成（精确）。
  * 文字：默认的 round（含 clip）文字条直接用这张背景图（pulse / shimmer 都有动画）；underline 靠颜色而不是背景图，svg 引擎下保持静止的 --skz-color
- * （要让它们动请用 global 引擎）。降频变量 --skz-shimmer-timing 只对 global 引擎生效，svg 的光带速度由 SMIL 决定。
+ * （要让它们动请用 global 引擎）。降频变量 --skz-shimmer-timing 只对 global 引擎生效；svg 的 SMIL 自己按 24 次/秒离散步进（svg.ts 的 SVG_FPS，与 global 默认同频），光带速度由 SMIL 决定。
  * 图按骨头自身盒子拉伸（光带在图里从左扫到右），iOS 与桌面一样。 */
 
 [skz][skz-engine="svg"][skz-effect="pulse"],

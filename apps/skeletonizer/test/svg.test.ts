@@ -117,12 +117,57 @@ it("shimmer 光带两侧按 smoothstep 缓动：9 个色标，透明度 0 → 1 
 /** 取生成的 shimmer 图文本 */
 const shimmerOf = (): string => env.made.find((s) => s.includes("animateTransform")) ?? "";
 
+/** 取一段 SMIL 属性（values / keyTimes）拆成数组 */
+const listOf = (svg: string, attr: string): string[] => (new RegExp(`${attr}="([^"]*)"`).exec(svg)?.[1] ?? "").split(";");
+
 it("svg 光带宽 60（图宽 = 骨头宽的 60%），扫过占 80%：从 -60 走到 100，之后停住，与 CSS 关键帧一致；与视口宽无关", async () => {
   vi.stubGlobal("window", { innerWidth: 1600 });
   const { applySvg } = await import("../src/full/svg.ts");
   applySvg(asEl(new FakeEl()));
   expect(shimmerOf()).toContain('<rect width="60"');
-  expect(shimmerOf()).toContain('values="-60 0;100 0;100 0" keyTimes="0;0.8;1"');
+  const values = listOf(shimmerOf(), "values");
+  const keyTimes = listOf(shimmerOf(), "keyTimes");
+  expect(values[0]).toBe("-60 0");
+  expect(values.at(-1)).toBe("100 0");
+  expect(keyTimes[0]).toBe("0");
+  expect(keyTimes.at(-1)).toBe("0.8");
+});
+
+it("frameCount：按 24 次/秒取整，至少 2 步，至多 240 步", async () => {
+  const { frameCount } = await import("../src/full/svg.ts");
+  expect(frameCount(1600)).toBe(38);
+  expect(frameCount(1000)).toBe(24);
+  expect(frameCount(10)).toBe(2);
+  expect(frameCount(600000)).toBe(240);
+});
+
+it("shimmer 用 SMIL 离散步进（降频），2s 默认时长：扫过段 38 步 → 39 个位置，位置单调递增，keyTimes 与位置一一对应", async () => {
+  const { applySvg } = await import("../src/full/svg.ts");
+  applySvg(asEl(new FakeEl()));
+  expect(shimmerOf()).toContain('calcMode="discrete"');
+  const xs = listOf(shimmerOf(), "values").map((v) => Number.parseFloat(v));
+  const keyTimes = listOf(shimmerOf(), "keyTimes").map(Number);
+  expect(xs).toHaveLength(39);
+  expect(keyTimes).toHaveLength(39);
+  for (let i = 1; i < xs.length; i++) {
+    expect(xs[i]).toBeGreaterThan(xs[i - 1]);
+    expect(keyTimes[i]).toBeGreaterThan(keyTimes[i - 1]);
+  }
+});
+
+it("pulse 用 SMIL 离散步进：透明度 0 → 1 → 0，峰值在半程，每半程 48 步（默认 2s）", async () => {
+  const { applySvg } = await import("../src/full/svg.ts");
+  applySvg(asEl(new FakeEl()));
+  const pulse = env.made.find((s) => s.includes("<animate ")) ?? "";
+  expect(pulse).toContain('calcMode="discrete"');
+  const ys = listOf(pulse, "values").map(Number);
+  expect(ys).toHaveLength(96);
+  expect(ys[0]).toBe(0);
+  expect(ys[48]).toBe(1);
+  expect(Math.max(...ys)).toBe(1);
+  expect(ys.every((y) => y >= 0 && y <= 1)).toBe(true);
+  // 对称：上升段与下降段镜像
+  expect(ys[24]).toBeCloseTo(ys[72], 3);
 });
 
 it("没写 --skz-duration：shimmer 2s，pulse 来回 4s", async () => {

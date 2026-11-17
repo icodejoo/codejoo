@@ -1,7 +1,7 @@
 ---
 title: 当前状态与待办
 status: active
-updated: 2026-10-13
+updated: 2026-11-17
 summary: 原型已跑通的范围、没做的事、下一步。
 ---
 
@@ -31,6 +31,7 @@ summary: 原型已跑通的范围、没做的事、下一步。
 
 - 2026-10-11 0.2.0：默认显式标记，根上的文字模式属性改名 `skz-text-mode`，`skz-text` 变成元素级标记，自动推导（第 0 档 / 兜底层 / 图标 / 控件 / leaf / tofu）只在 `skz-auto` 区域里生效；移除 `skz-has-ignore`，忽略区只靠 `skz-ignore`；新增文字模式 `round` 并成为默认（与 clip 共用规则，根上切四个内部变量，不支持 `box-decoration-break` 时降级为 clip）；`explicit.css` 含义改为「不含 `skz-auto` 推导」；规则改用 `:is()` / `:where()`（Chrome 88+ / Safari 14+ / Firefox 84+，标记规则里的 `:not()` 用了选择器列表）。README（中英）、`llms.md`、ARCHITECTURE、设计总结按新默认重写，对比章节的性能数据仍是 0.2.0 之前在 clip 下测的（未重跑）。原型与截图在 `bench/agents/a9-round-bar/`、`a10-round-default/`、`a11-demo-round/`
 - 2026-10-13 移除 tofu 文字模式：删除 `tofu.css` 入口、`scripts/gen-tofu-font.py`、`_tofu*.scss`，`text` 选项只剩 round / clip / underline / leaf，旧写法 `skz-text-mode="tofu"` 退回 underline 外观。依据：underline / tofu 成对压测里 tofu 没有任何场景更快（shimmer global 样式重算 +16%~33%，pulse global +46%~102%，开启耗时约翻倍），见 [对比报告](reports/2026-10-13-tofu-vs-underline.md)。旧数据保留在各报告里，已标注。
+- 2026-11-17 demo GPU 占用优化：用 Windows GPU Engine 计数器 + CDP Tracing 实测（独立 Chrome，1400×800）。默认 global shimmer 约 1.7~2.5%（≈ 每提交一帧的固定成本，24 次/秒，已在下限附近；fade 60 帧/秒反而 2.2%）；svg 引擎连续 SMIL 3.1~3.3% → 改离散步进 24 次/秒后 2.0~2.5%；demo 页加「空闲 20s 自动暂停动画」（空闲 0%，操作即恢复）。global 路径再降只剩调低 `--skz-shimmer-timing` 档数（12 次/秒约再降四成，观感换性能，未改默认）。
 - 2026-10-13 0.3.0 入口改名与产物合并：`dist/` 从 37 个文件收成 12 个（`full.mjs` + `full.css`、`lite.mjs` + `lite.css`、`vue` / `react` / `svelte.mjs`，及对应 `.d.mts`，没有哈希 chunk）；默认入口 `skeletonizer` = 完整版（原 `all`），`skeletonizer/lite` = 原 core；删除 `explicit`、`full` / `global` / `svg` / `all` 子路径、`*-js` 与 `node` 条件、旧 CSS 子路径（只留 `full.css` / `lite.css`）；每个 JS 自带自己的 CSS 导入并内联一份 core；适配层改走私有全局键 `globalThis[Symbol.for("skeletonizer")]`，不再内联 core，没导入实现时开发模式警告；类型以 lite 为底，完整版 d.mts 增强 `"skeletonizer/lite"`。体积（gzip）：full 7.78 KB（JS 5.16 + CSS 2.61）、lite 4.64 KB（JS 2.74 + CSS 1.89）、适配层 vue 0.87 / react 0.64 / svelte 0.49 KB。已知代价：没有打包器的纯 Node / 浏览器直引不能直接 import（JS 里有 CSS 导入），文档写了 SSR 与 import map 的替代做法。
 - 2026-10-13 0.3.0 瘦身与清理：删除兜底层与退出兜底层（两者都带 `:is()`，兜底层在任何浏览器里都看不到，退出规则还有副作用）；删除 sweep 效果与 `--skz-sweep-*` 变量、未打包的 `_legacy-fallback.scss`；开发警告改成每个调用点用 `try { if (process.env.NODE_ENV !== "production") … } catch {}` 守卫（生产打包后调用和文案都被折叠，测试里用生产 / 开发两种 vite 构建验证）；JS 目标保持 ES2015、CSS 目标 chrome88 / firefox84 / safari14；`registerCustomElements` 只用 `<style>`；`Bone` 改为普通对象；`fit.ts` 去重。体积（gzip）：full 7.19 KB（JS 4.96 + CSS 2.23）、lite 4.54 KB（JS 2.65 + CSS 1.89）。
 - 2026-10-13 0.3.0 `skz-host` 与 `element` 入口：删除 `registerCustomElements`（及 `RegisterOptions`、`skz.registerCustomElements`、`src/full/hosts.ts`），改为使用者给 Web Component 宿主写 `skz-host`，静态规则在 `_marks.scss`（lite.css / full.css 共有）；`<skz-box>` 拆到独立入口 `skeletonizer/element`（`element.mjs` 0.77 KB gzip，只有胶水，导入无副作用，需手动 `defineSkzBox()`），全局 `skz` 只剩 `enable` / `disable` / `bone`；`sideEffects` 收窄到 full / lite。`dist/` 14 个文件。体积（gzip）：full.mjs 3.87 + full.css 2.31 = 6.18 KB，lite.mjs 2.22 + lite.css 1.97 = 4.19 KB（对比此前基线：full.mjs -989 B、lite.mjs -376 B、两份 CSS 各 +60 B 左右）。见设计总结 Q43。

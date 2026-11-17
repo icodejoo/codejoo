@@ -68,6 +68,12 @@ function canBlob(): boolean {
 /** 光带扫过占一轮的比例，其余时间停在屏幕外；与 _driver.scss 小档 / fit 的 skz-shimmer-root 关键帧一致（2s 里扫 1.6s + 停 0.4s） */
 const SHIMMER_SWEEP = 0.8;
 
+/** svg 动画的更新频率（次/秒）：SMIL 离散步进，与 CSS 根驱动的降频（_mixins.scss 的 $shimmer-fps）同值。连续 SMIL 每帧都重画全部骨头，GPU 约为降频后的 1.6 倍 */
+const SVG_FPS = 24;
+
+/** 单段动画最多的步数，防止 --skz-duration 写得很大时生成过长的 values 文本 */
+const MAX_FRAMES = 240;
+
 /** 光带半边的缓动色标 [位置, 透明度]（smoothstep 取点），另一半镜像；与 _mixins.scss 的 $shimmer-ease 同一组数 */
 const SHIMMER_EASE: [number, number][] = [
   [0, 0],
@@ -90,23 +96,57 @@ function shimmerStops(hl: string): string {
 }
 
 /**
+ * 一段动画按 SVG_FPS 降频后的步数（至少 2，至多 MAX_FRAMES）。
+ * @param ms 这一段的时长（毫秒）
+ * @returns 步数
+ * @example frameCount(1600); // 38
+ */
+export function frameCount(ms: number): number {
+  return Math.min(MAX_FRAMES, Math.max(2, Math.round((ms / 1000) * SVG_FPS)));
+}
+
+/**
+ * 数值取三位小数并去掉多余的 0，压缩生成的 SVG 文本。
+ * @param n 数值
+ * @returns 文本
+ */
+const num = (n: number): string => String(Number(n.toFixed(3)));
+
+/**
  * shimmer 图：高光色光带（透明 → 高光 → 透明）从骨头左边界外扫到右边界外再停一会儿；图拉伸到骨头自身盒子（各骨头同步）。
+ * 位置用 SMIL 离散步进（calcMode="discrete"），扫过段按 SVG_FPS 取点，值没变的帧不重画；最后一个值（-> 100）一直停到一轮结束。
  * @param hl 高光色
  * @param dur 时长（毫秒）
  * @returns SVG 文本
  */
 function shimmerSvg(hl: string, dur: number): string {
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" preserveAspectRatio="none"><linearGradient id="g">${shimmerStops(hl)}</linearGradient><rect width="${SHIMMER_BAND}" height="100" fill="url(#g)"><animateTransform attributeName="transform" type="translate" values="${-SHIMMER_BAND} 0;100 0;100 0" keyTimes="0;${SHIMMER_SWEEP};1" dur="${dur}ms" repeatCount="indefinite"/></rect></svg>`;
+  const steps = frameCount(dur * SHIMMER_SWEEP);
+  const values: string[] = [];
+  const keyTimes: string[] = [];
+  for (let i = 0; i <= steps; i++) {
+    values.push(`${num(-SHIMMER_BAND + ((100 + SHIMMER_BAND) * i) / steps)} 0`);
+    keyTimes.push(num((SHIMMER_SWEEP * i) / steps));
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" preserveAspectRatio="none"><linearGradient id="g">${shimmerStops(hl)}</linearGradient><rect width="${SHIMMER_BAND}" height="100" fill="url(#g)"><animateTransform attributeName="transform" type="translate" calcMode="discrete" values="${values.join(";")}" keyTimes="${keyTimes.join(";")}" dur="${dur}ms" repeatCount="indefinite"/></rect></svg>`;
 }
 
 /**
  * pulse 图：整块高光色透明度 0 → 1 → 0，来回一次是两个时长。
+ * 透明度按 ease-in-out（smoothstep 近似 CSS 的 cubic-bezier(.42, 0, .58, 1)）取点，SMIL 离散步进，每半程按 SVG_FPS 取点。
  * @param hl 高光色
  * @param dur 时长（毫秒）
  * @returns SVG 文本
  */
 function pulseSvg(hl: string, dur: number): string {
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" preserveAspectRatio="none"><rect width="10" height="10" fill="${hl}" opacity="0"><animate attributeName="opacity" values="0;1;0" dur="${dur * 2}ms" calcMode="spline" keySplines=".42 0 .58 1;.42 0 .58 1" repeatCount="indefinite"/></rect></svg>`;
+  const half = frameCount(dur);
+  const values: string[] = [];
+  const keyTimes: string[] = [];
+  for (let i = 0; i < half * 2; i++) {
+    const t = (i <= half ? i : half * 2 - i) / half;
+    values.push(num(t * t * (3 - 2 * t)));
+    keyTimes.push(num(i / (half * 2)));
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" preserveAspectRatio="none"><rect width="10" height="10" fill="${hl}" opacity="0"><animate attributeName="opacity" calcMode="discrete" values="${values.join(";")}" keyTimes="${keyTimes.join(";")}" dur="${dur * 2}ms" repeatCount="indefinite"/></rect></svg>`;
 }
 
 /**

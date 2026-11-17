@@ -176,6 +176,31 @@ $("#sel-shimmer-mode").onchange = (e) => {
   apply();
 };
 
+// ---------- 空闲省电 ----------
+// 骨架动画会让页面持续出帧（GPU 常驻占用），demo 开着没人看时没必要：无操作 IDLE_MS 后在 <html> 上写 data-demo-idle，CSS 据此停掉所有根的动画，操作后立刻恢复
+const IDLE_MS = 20000;
+/** 两次重置计时器的最小间隔：pointermove 每秒几十次，没必要每次都重新 setTimeout */
+const WAKE_THROTTLE_MS = 500;
+const idleOn = $("#chk-idle");
+let idleTimer = 0;
+let lastWake = 0;
+/** 记一次用户活动：撤掉空闲标记，并重新计时 */
+function wake() {
+  const now = performance.now();
+  if (now - lastWake < WAKE_THROTTLE_MS && !document.documentElement.hasAttribute("data-demo-idle")) return;
+  lastWake = now;
+  document.documentElement.removeAttribute("data-demo-idle");
+  clearTimeout(idleTimer);
+  if (idleOn.checked) idleTimer = setTimeout(() => document.documentElement.setAttribute("data-demo-idle", ""), IDLE_MS);
+}
+// capture：内部可滚动容器（fit-scroll 等）的 scroll 事件不冒泡，只有捕获阶段才收得到
+for (const type of ["pointermove", "pointerdown", "keydown", "wheel", "scroll", "touchstart"]) addEventListener(type, wake, { passive: true, capture: true });
+idleOn.onchange = () => {
+  lastWake = 0;
+  wake();
+};
+
 await loadTier(state.tier);
 apply();
-window.__sk = { state, apply, loadTier, enable, disable };
+wake();
+window.__sk = { state, apply, loadTier, enable, disable, wake };
