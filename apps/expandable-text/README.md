@@ -73,7 +73,16 @@ expandable-text:not(:defined) {
 
 ## 浏览器要求
 
-依赖 `lh` 单位、`shape-outside`、`clip-path`、`overflow: clip`（Chrome 109+ / Safari 16.4+ / Firefox 120+）。
+产物编译到 ES2019（不使用 `#` 私有字段，也不依赖 `Array.prototype.at`），需要 Custom Elements、Shadow DOM 以及 `shape-outside`、`clip-path`、`overflow: clip`。
+
+`lh` 单位有降级：不支持时（`CSS.supports("height", "1lh")` 为 false），组件在连接时读一次宿主的 `getComputedStyle().lineHeight`，把实测像素写进 `--excerpt-line`。
+
+- 支持 `lh` 的浏览器完全不读样式，仍是零测量。
+- 行高为 `normal` 时按字号 × 1.2 估算，可能与真实行高差几个像素；建议给页面显式设置 `line-height`。
+- 降级只在连接和属性 / 全局配置变化时重新测量，之后字体或行高变化不会自动更新。
+- 页面里的 `expandable-text:not(:defined)` 规则用到 `lh`，不支持时可用 `@supports (height: 1lh) { … }` 包起来。
+
+各特性的具体最低版本没有逐一实测，以 MDN 兼容数据为准。
 
 ## 参考
 

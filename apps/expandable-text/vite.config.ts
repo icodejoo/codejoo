@@ -6,7 +6,7 @@ export default defineConfig({
     entry: { index: "src/index.ts" },
     format: "esm",
     platform: "browser",
-    target: "es2022",
+    target: "es2019",
     fixedExtension: true,
     dts: { tsgo: true },
     clean: true,

@@ -21,6 +21,18 @@ const stubInterpolateSize = (supported: boolean): void => {
   vi.stubGlobal("CSS", { supports: () => supported });
 };
 
+/** 模拟浏览器是否支持 lh 单位，其余特性一律视为支持。 */
+const stubLh = (supported: boolean): void => {
+  vi.stubGlobal("CSS", { supports: (_property: string, value: string) => supported || value !== "1lh" });
+};
+
+/** 让 getComputedStyle 返回固定的行高与字号，并返回它的 spy。 */
+const stubComputedStyle = (lineHeight: string, fontSize = "16px") => {
+  const spy = vi.fn(() => ({ lineHeight, fontSize }));
+  vi.stubGlobal("getComputedStyle", spy);
+  return spy;
+};
+
 describe("expandable-text", () => {
   beforeEach(() => {
     ExpandableText.configure(DEFAULTS);
@@ -112,6 +124,52 @@ describe("expandable-text", () => {
       expect(label(el, "less")).toBe("Show less");
       document.body.append(el);
       expect(label(el, "less")).toBe("Gone");
+    });
+  });
+
+  describe("lh fallback", () => {
+    it("never reads computed style when lh is supported", () => {
+      stubLh(true);
+      const spy = stubComputedStyle("26px");
+      const el = mount("<expandable-text>x</expandable-text>");
+      expect(spy).not.toHaveBeenCalled();
+      expect(part(el, ".box").style.getPropertyValue("--excerpt-line")).toBe("");
+    });
+
+    it("overrides --excerpt-line with the measured px line height when lh is unsupported", () => {
+      stubLh(false);
+      stubComputedStyle("26px");
+      const el = mount("<expandable-text>x</expandable-text>");
+      expect(part(el, ".box").style.getPropertyValue("--excerpt-line")).toBe("26px");
+    });
+
+    it("estimates from the font size when line-height is normal", () => {
+      stubLh(false);
+      stubComputedStyle("normal", "20px");
+      const el = mount("<expandable-text>x</expandable-text>");
+      expect(part(el, ".box").style.getPropertyValue("--excerpt-line")).toBe("24px");
+    });
+
+    it("leaves the variable alone when no usable value can be read", () => {
+      stubLh(false);
+      stubComputedStyle("");
+      const el = mount("<expandable-text>x</expandable-text>");
+      expect(part(el, ".box").style.getPropertyValue("--excerpt-line")).toBe("");
+    });
+
+    it("measures before touching the DOM on connect", () => {
+      stubLh(false);
+      const el = document.createElement("expandable-text");
+      let renderedAtMeasure: boolean | undefined;
+      vi.stubGlobal(
+        "getComputedStyle",
+        vi.fn(() => {
+          renderedAtMeasure = el.shadowRoot !== null;
+          return { lineHeight: "26px", fontSize: "16px" };
+        }),
+      );
+      document.body.append(el);
+      expect(renderedAtMeasure).toBe(false);
     });
   });
 
