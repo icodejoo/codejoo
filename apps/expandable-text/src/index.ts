@@ -1,0 +1,269 @@
+import { STYLES } from "./styles";
+
+const TAG_NAME = "expandable-text";
+const MORE_ATTRIBUTE = "more-text";
+const LESS_ATTRIBUTE = "less-text";
+const ALIGN_ATTRIBUTE = "collapse-align";
+const ANIMATABLE_ATTRIBUTE = "animatable";
+const DURATION_ATTRIBUTE = "duration";
+const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
+
+const CLASS_EXPANDED = "is-expanded";
+const CLASS_ANIMATED = "is-animated";
+const CLASS_RIGHT = "is-right";
+
+/** 内部结构：展开按钮、正文、收起按钮；标签之间不留空白，避免多出文本节点影响行内布局。 */
+const TEMPLATE = [
+  '<div class="box">',
+  '<span class="more" part="more"><slot name="more"></slot></span>',
+  '<span class="text"><slot></slot></span>',
+  '<span class="less" part="less"><slot name="less"></slot></span>',
+  "</div>",
+].join("");
+
+/** 全局可配置项，可用 `ExpandableText.configure()` 修改，同名属性可在实例上覆盖。 */
+export interface IExpandableOptions {
+  /** 折叠态末行的展开文案。 */
+  more: string;
+  /** 展开态的收起文案。 */
+  less: string;
+  /** 展开 / 收起是否带高度过渡动画，系统开启“减少动态效果”时始终关闭。 */
+  animatable: boolean;
+  /** 过渡动画时长（毫秒）。 */
+  duration: number;
+  /** 过渡动画缓动函数，任意 CSS easing。 */
+  easing: string;
+}
+
+/** shadow 内部用到的节点。 */
+interface IParts {
+  box: HTMLElement;
+  more: HTMLElement;
+  less: HTMLElement;
+  moreSlot: HTMLSlotElement;
+  lessSlot: HTMLSlotElement;
+}
+
+/** 内部样式表，所有实例共享；不支持 Constructable Stylesheets 时不使用。 */
+let sheet: CSSStyleSheet | undefined;
+
+/**
+ * 把组件样式装进 shadow root。
+ * @param root 目标 shadow root。
+ */
+const applyStyles = (root: ShadowRoot): void => {
+  if ("adoptedStyleSheets" in root && typeof CSSStyleSheet.prototype.replaceSync === "function") {
+    sheet ??= new CSSStyleSheet();
+    if (!sheet.cssRules.length) sheet.replaceSync(STYLES);
+    root.adoptedStyleSheets = [sheet];
+    return;
+  }
+  const style = root.ownerDocument.createElement("style");
+  style.textContent = STYLES;
+  root.append(style);
+};
+
+/** 当前浏览器能否用纯 CSS 在具体长度与 max-content 之间过渡（`interpolate-size`）。 */
+const supportsInterpolateSize = (): boolean => typeof CSS !== "undefined" && typeof CSS.supports === "function" && CSS.supports("interpolate-size", "allow-keywords");
+
+/**
+ * 多行正文展开 / 收起组件，内部结构放在 open Shadow DOM 中，样式已内置，状态由类名驱动。
+ * 正文通过默认插槽传入，展开 / 收起文案可用 `more` / `less` 具名插槽或 `more-text` / `less-text` 属性替换；
+ * 内部按钮暴露 `::part(more)` 与 `::part(less)`。
+ * @example
+ * ```html
+ * <expandable-text style="--excerpt-lines: 2" more-text="...展开" less-text="收起" animatable>长文本</expandable-text>
+ * ```
+ */
+export class ExpandableText extends HTMLElement {
+  /** 变化后需要重新解析配置的实例属性。 */
+  static observedAttributes = [MORE_ATTRIBUTE, LESS_ATTRIBUTE, ALIGN_ATTRIBUTE, ANIMATABLE_ATTRIBUTE, DURATION_ATTRIBUTE];
+
+  /** 未被实例覆盖时使用的全局配置。 */
+  static #options: IExpandableOptions = {
+    more: "...Read more",
+    less: "Show less",
+    animatable: false,
+    duration: 200,
+    easing: "ease",
+  };
+
+  /** 已连接到文档的实例，用于全局配置变化后刷新。 */
+  static #instances = new Set<ExpandableText>();
+
+  /** shadow 内部节点，首次连接时创建。 */
+  #parts?: IParts;
+
+  /** 当前是否展开。 */
+  #expanded = false;
+
+  /** 兜底动画用：由 ResizeObserver 持续缓存的 box 高度，避免点击时强制布局取起点。 */
+  #height = 0;
+
+  /** 兜底动画用的尺寸观察者。 */
+  #observer?: ResizeObserver;
+
+  /** 兜底动画实例，新一轮切换前先取消。 */
+  #animation?: Animation;
+
+  /**
+   * 更新全局配置，未传的字段继续使用原值，并刷新页面上已有实例。
+   * @param options 要修改的配置项。
+   * @example
+   * ```ts
+   * ExpandableText.configure({ more: "…阅读全文", less: "收起", animatable: true, duration: 300 });
+   * ```
+   */
+  static configure(options: Partial<IExpandableOptions> = {}): void {
+    this.#options = { ...this.#options, ...options };
+    this.#instances.forEach((element) => element.#sync());
+  }
+
+  /** 当前是否展开；赋值等同于点击展开 / 收起（同样遵循动画配置）。 */
+  get expanded(): boolean {
+    return this.#expanded;
+  }
+
+  set expanded(value: boolean) {
+    this.#setExpanded(value);
+  }
+
+  /** 首次连接时创建结构，每次连接都登记实例并解析配置。 */
+  connectedCallback(): void {
+    if (!this.#parts) this.#render();
+    ExpandableText.#instances.add(this);
+    this.#sync();
+  }
+
+  /** 断开时移除登记并停止观察，避免全局持有已卸载实例。 */
+  disconnectedCallback(): void {
+    ExpandableText.#instances.delete(this);
+    this.#observe(false);
+  }
+
+  /** 属性变化后重新解析配置。 */
+  attributeChangedCallback(): void {
+    this.#sync();
+  }
+
+  /** 在 open Shadow DOM 中创建结构并绑定点击。 */
+  #render(): void {
+    const root = this.shadowRoot ?? this.attachShadow({ mode: "open" });
+    applyStyles(root);
+    root.innerHTML = TEMPLATE;
+
+    const query = (selector: string): HTMLElement => root.querySelector<HTMLElement>(selector)!;
+    const parts: IParts = {
+      box: query(".box"),
+      more: query(".more"),
+      less: query(".less"),
+      moreSlot: root.querySelector<HTMLSlotElement>('slot[name="more"]')!,
+      lessSlot: root.querySelector<HTMLSlotElement>('slot[name="less"]')!,
+    };
+    parts.more.addEventListener("click", () => this.#setExpanded(true));
+    parts.less.addEventListener("click", () => this.#setExpanded(false));
+    this.#parts = parts;
+  }
+
+  /** 把属性与全局配置解析成类名、CSS 变量和文案；优先级为实例属性 > 全局配置。 */
+  #sync(): void {
+    const parts = this.#parts;
+    if (!parts) return;
+
+    const options = ExpandableText.#options;
+    parts.moreSlot.textContent = this.getAttribute(MORE_ATTRIBUTE) ?? options.more;
+    parts.lessSlot.textContent = this.getAttribute(LESS_ATTRIBUTE) ?? options.less;
+
+    const animated = this.#isAnimatable();
+    const useCss = animated && supportsInterpolateSize();
+    parts.box.classList.toggle(CLASS_EXPANDED, this.#expanded);
+    parts.box.classList.toggle(CLASS_ANIMATED, useCss);
+    parts.less.classList.toggle(CLASS_RIGHT, this.getAttribute(ALIGN_ATTRIBUTE) === "right");
+    parts.more.hidden = this.#expanded;
+    parts.less.hidden = !this.#expanded;
+    if (useCss) {
+      parts.box.style.setProperty("--excerpt-duration", `${this.#duration()}ms`);
+      parts.box.style.setProperty("--excerpt-easing", options.easing);
+    }
+    this.#observe(animated && !useCss);
+  }
+
+  /** 本实例是否启用动画：实例属性（`animatable="false"` 关闭）优先于全局配置，且尊重“减少动态效果”。 */
+  #isAnimatable(): boolean {
+    if (globalThis.matchMedia?.(REDUCED_MOTION_QUERY).matches) return false;
+    const attribute = this.getAttribute(ANIMATABLE_ATTRIBUTE);
+    return attribute === null ? ExpandableText.#options.animatable : attribute !== "false";
+  }
+
+  /** 动画时长（毫秒）：实例属性优先，非法值回退全局。 */
+  #duration(): number {
+    const own = Number(this.getAttribute(DURATION_ATTRIBUTE));
+    return own > 0 ? own : ExpandableText.#options.duration;
+  }
+
+  /**
+   * 切换展开状态。支持 `interpolate-size` 时只改类名，由 CSS 过渡；否则走 Web Animations 兜底。
+   * @param next 目标状态。
+   */
+  #setExpanded(next: boolean): void {
+    const parts = this.#parts;
+    if (next === this.#expanded) return;
+    if (!parts) {
+      this.#expanded = next;
+      return;
+    }
+
+    const fallback = this.#isAnimatable() && !supportsInterpolateSize();
+    const from = fallback ? this.#height || parts.box.getBoundingClientRect().height : 0;
+    this.#expanded = next;
+    this.#sync();
+    if (fallback) this.#animateHeight(parts.box, from);
+  }
+
+  /**
+   * 兜底动画：在切换前后的高度之间过渡。
+   * @param box 动画目标。
+   * @param from 切换前的高度（px）。
+   */
+  #animateHeight(box: HTMLElement, from: number): void {
+    if (typeof box.animate !== "function") return;
+    this.#animation?.cancel();
+    const to = box.getBoundingClientRect().height;
+    if (from === to) return;
+
+    this.#animation = box.animate(
+      [
+        { height: `${from}px`, maxHeight: `${from}px` },
+        { height: `${to}px`, maxHeight: `${to}px` },
+      ],
+      { duration: this.#duration(), easing: ExpandableText.#options.easing },
+    );
+  }
+
+  /**
+   * 兜底动画才需要缓存高度；开关观察者。
+   * @param on 是否观察。
+   */
+  #observe(on: boolean): void {
+    if (!on) {
+      this.#observer?.disconnect();
+      this.#observer = undefined;
+      return;
+    }
+    if (this.#observer || !this.#parts || typeof ResizeObserver === "undefined") return;
+    this.#observer = new ResizeObserver((entries) => {
+      this.#height = entries.at(-1)?.borderBoxSize[0]?.blockSize ?? 0;
+    });
+    this.#observer.observe(this.#parts.box);
+  }
+}
+
+if (typeof customElements !== "undefined" && !customElements.get(TAG_NAME)) {
+  customElements.define(TAG_NAME, ExpandableText);
+}
+
+declare global {
+  interface HTMLElementTagNameMap {
+    "expandable-text": ExpandableText;
+  }
+}

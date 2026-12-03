@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>expandable-text demo</title>
+    <script type="module">
+      import { ExpandableText } from "./src/index.ts";
+
+      const form = document.getElementById("global");
+      const apply = () => {
+        const data = new FormData(form);
+        ExpandableText.configure({
+          more: data.get("more"),
+          less: data.get("less"),
+          animatable: data.has("animatable"),
+          duration: Number(data.get("duration")),
+          easing: data.get("easing"),
+        });
+      };
+      form.addEventListener("input", apply);
+      apply();
+    </script>
+    <style>
+      #animated::part(more),
+      #animated::part(less) {
+        color: #0a6cff;
+        text-decoration: none;
+      }
+      /* 组件注册前先按折叠高度显示，避免先展开全文再收起（行数与 --excerpt-lines 一致） */
+      expandable-text:not(:defined) {
+        display: block;
+        max-height: calc(var(--excerpt-lines, 3) * 1lh);
+        overflow: clip;
+      }
+      #global label {
+        display: inline-block;
+        margin-inline-end: 1em;
+      }
+      main {
+        max-width: 40rem;
+        line-height: 1.625;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>多行文本展开与收起</h1>
+      <form id="global">
+        <h2>全局配置 <code>ExpandableText.configure()</code></h2>
+        <p>实时修改；已写了对应属性的实例（如下面带 <code>more-text</code> / <code>animatable</code> 的）以自己的为准。</p>
+        <label>more <input name="more" value="...Read more" /></label>
+        <label>less <input name="less" value="Show less" /></label>
+        <label><input name="animatable" type="checkbox" /> animatable</label>
+        <label>duration <input name="duration" type="number" min="50" step="50" value="300" /></label>
+        <label>
+          easing
+          <select name="easing">
+            <option>ease</option>
+            <option>linear</option>
+            <option>ease-in-out</option>
+          </select>
+        </label>
+      </form>
+      <section>
+        <h2>默认文案，收起紧跟正文（默认）</h2>
+        <expandable-text
+          >清早沿着河边走，岸上的树刚冒出新叶，昨夜的雨还留在石板缝里。桥那头的早点铺已经开门，店主把刚出炉的面包放在窗边，香气顺着路飘了过来。往前再走一段，人声渐渐远了，只能听见水从闸口流过。傍晚回到这里时，河面倒映着两岸的灯。有人牵着狗慢慢散步，有人在台阶上等朋友。我站在桥上看了一会儿，直到最后一班渡船离开码头，才沿原路回家。</expandable-text
+        >
+      </section>
+      <section>
+        <h2>中文文案，收起靠右（<code>collapse-align="right"</code>），2 行</h2>
+        <expandable-text more-text="...展开全部内容" less-text="收起" collapse-align="right" style="--excerpt-lines: 2"
+          >步道从旧车站旁边出发，穿过一片松林，再沿着山脊通向观景台。雨后石阶容易打滑，建议从缓坡绕行。观景台边有饮水点和长椅，走累了可以先在那里歇一会儿。回程可以从另一侧下山，终点离公交站只有几分钟路程。</expandable-text
+        >
+      </section>
+      <section>
+        <h2>带动画（<code>animatable</code>）+ <code>::part</code> 改按钮样式 + 具名插槽</h2>
+        <expandable-text id="animated" animatable duration="300">
+          <b slot="more">…查看更多 ▾</b>
+          <b slot="less">收起 ▴</b>
+          清早沿着河边走，岸上的树刚冒出新叶，昨夜的雨还留在石板缝里。桥那头的早点铺已经开门，店主把刚出炉的面包放在窗边，香气顺着路飘了过来。往前再走一段，人声渐渐远了，只能听见水从闸口流过。傍晚回到这里时，河面倒映着两岸的灯。有人牵着狗慢慢散步，有人在台阶上等朋友。我站在桥上看了一会儿，直到最后一班渡船离开码头，才沿原路回家。
+        </expandable-text>
+      </section>
+      <section>
+        <h2>短文本</h2>
+        <expandable-text>步道八点开放。</expandable-text>
+      </section>
+    </main>
+  </body>
+</html>
